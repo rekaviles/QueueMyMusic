@@ -172,25 +172,25 @@
       }
 
       .start-party-overlay {
-        position: absolute;
+        position: fixed;
         inset: 0;
         width: 100%;
         height: 100%;
-        background: rgba(15, 23, 42, 0.85);
+        background: rgba(15, 23, 42, 0.97);
         color: var(--text-primary);
         border: none;
         cursor: pointer;
-        font-size: 1.1rem;
-        font-weight: 600;
+        font-size: 1.5rem;
+        font-weight: 700;
         display: flex;
         align-items: center;
         justify-content: center;
-        gap: 8px;
-        z-index: 10;
+        gap: 12px;
+        z-index: 1000;
       }
 
       .start-party-overlay:hover {
-        background: rgba(15, 23, 42, 0.7);
+        background: rgba(15, 23, 42, 0.9);
       }
 
       .start-party-overlay.hidden {
@@ -432,15 +432,17 @@
       <!-- Video Player -->
       <div class="player-container section-player">
         <div id="ytPlayer"></div>
-        <button
-          id="startPartyOverlay"
-          class="start-party-overlay"
-          onclick="startParty()"
-        >
-          ▶ Click to Start Party
-        </button>
       </div>
     </div>
+
+    <!-- Full-page overlay shown until a user gesture starts playback -->
+    <button
+      id="startPartyOverlay"
+      class="start-party-overlay"
+      onclick="startParty()"
+    >
+      ▶ Click to Start Party
+    </button>
 
     <!-- YouTube IFrame API -->
     <script src="https://www.youtube.com/iframe_api"></script>
@@ -661,9 +663,12 @@
         upNextList.innerHTML = "";
 
         const total = defaultPlaylistItems.length;
-        if (total === 0 || defaultPlaylistIndex < 0) return;
+        if (total === 0) return;
 
-        const upcomingCount = Math.min(3, total - 1);
+        // Before the party starts, defaultPlaylistIndex is -1, so "next"
+        // correctly resolves to tracks 1, 2, 3 (indices 0, 1, 2).
+        const maxUpcoming = defaultPlaylistIndex < 0 ? total : total - 1;
+        const upcomingCount = Math.min(3, maxUpcoming);
         for (let i = 1; i <= upcomingCount; i++) {
           const track = defaultPlaylistItems[(defaultPlaylistIndex + i) % total];
 
