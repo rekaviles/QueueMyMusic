@@ -36,26 +36,45 @@
       .jukebox-container {
         display: grid;
         grid-template-columns: 1fr 340px;
+        grid-template-rows: 1fr auto;
+        grid-template-areas:
+          "queue player"
+          "search playlist";
         gap: 20px;
         width: 100%;
         max-width: 1100px;
         height: 85vh;
       }
 
-      .video-section {
-        display: flex;
-        flex-direction: column;
-        gap: 15px;
-        min-height: 0;
+      .section-queue {
+        grid-area: queue;
+      }
+
+      .section-search {
+        grid-area: search;
+      }
+
+      .section-player {
+        grid-area: player;
+      }
+
+      .section-playlist {
+        grid-area: playlist;
       }
 
       .playlist-panel {
-        flex: 1;
         overflow: hidden;
       }
 
+      .playlist-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+
       .playlist-now-playing {
-        padding: 15px;
+        padding: 15px 15px 0;
         display: flex;
         flex-direction: column;
         gap: 4px;
@@ -66,8 +85,12 @@
       }
 
       .playlist-status {
-        font-size: 0.8rem;
+        font-size: 0.75rem;
         color: var(--text-secondary);
+        font-weight: normal;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .playlist-up-next {
@@ -103,7 +126,17 @@
       @media (max-width: 768px) {
         .jukebox-container {
           grid-template-columns: 1fr;
+          grid-template-rows: auto;
+          grid-template-areas:
+            "playlist"
+            "queue"
+            "search"
+            "player";
           height: auto;
+        }
+
+        .section-queue {
+          min-height: 200px;
         }
       }
 
@@ -121,12 +154,6 @@
         border-bottom: 1px solid var(--border-color);
         font-size: 1rem;
         font-weight: 600;
-      }
-
-      .music-section {
-        display: flex;
-        flex-direction: column;
-        gap: 15px;
       }
 
       /* Player Screen */
@@ -318,53 +345,100 @@
         border-color: #7f1d1d;
         color: white;
       }
+
+      .queue-skeleton {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .skeleton-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .skeleton-line {
+        height: 10px;
+        border-radius: 4px;
+        background: linear-gradient(
+          90deg,
+          var(--border-color) 25%,
+          #3f4c67 50%,
+          var(--border-color) 75%
+        );
+        background-size: 200% 100%;
+        animation: skeleton-shimmer 1.5s ease-in-out infinite;
+      }
+
+      .skeleton-line-title {
+        width: 60%;
+      }
+
+      .skeleton-line-subtitle {
+        width: 40%;
+      }
+
+      .skeleton-label {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        text-align: center;
+      }
+
+      @keyframes skeleton-shimmer {
+        0% {
+          background-position: 200% 0;
+        }
+        100% {
+          background-position: -200% 0;
+        }
+      }
     </style>
   </head>
   <body>
     <div class="jukebox-container">
-      <!-- Left Column: Queue & Search -->
-      <div class="music-section">
-        <!-- Song Queue -->
-        <div class="panel queue-panel">
-          <div class="panel-header">Jukebox Queue</div>
-          <ul class="queue-list" id="queueList"></ul>
+      <!-- Default Playlist -->
+      <div class="panel playlist-panel section-playlist">
+        <div class="panel-header playlist-header">
+          <span>Default Playlist</span>
+          <span class="playlist-status" id="playlistStatus"
+            >Loading playlist…</span
+          >
         </div>
-
-        <!-- Search Box -->
-        <div class="search-box">
-          <div class="search-row">
-            <input
-              type="text"
-              id="searchInput"
-              placeholder="Search song title or YouTube video ID..."
-              onkeypress="handleSearchKey(event)"
-            />
-            <button onclick="executeSearch()">Search</button>
-          </div>
-          <div class="search-results" id="searchResults"></div>
-        </div>
+        <div class="playlist-now-playing" id="playlistNowPlaying"></div>
+        <ul class="playlist-up-next" id="playlistUpNext"></ul>
       </div>
 
-      <!-- Right Column: Video Player & Default Playlist -->
-      <div class="video-section">
-        <div class="player-container">
-          <div id="ytPlayer"></div>
-          <button
-            id="startPartyOverlay"
-            class="start-party-overlay"
-            onclick="startParty()"
-          >
-            ▶ Click to Start Party
-          </button>
-        </div>
+      <!-- Song Queue -->
+      <div class="panel queue-panel section-queue">
+        <div class="panel-header">Jukebox Queue</div>
+        <ul class="queue-list" id="queueList"></ul>
+      </div>
 
-        <div class="panel playlist-panel">
-          <div class="panel-header">Default Playlist</div>
-          <div class="playlist-now-playing" id="playlistNowPlaying">
-            <span class="playlist-status">Loading playlist…</span>
-          </div>
-          <ul class="playlist-up-next" id="playlistUpNext"></ul>
+      <!-- Search Box -->
+      <div class="search-box section-search">
+        <div class="search-row">
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search song title or YouTube video ID..."
+            onkeypress="handleSearchKey(event)"
+          />
+          <button onclick="executeSearch()">Search</button>
         </div>
+        <div class="search-results" id="searchResults"></div>
+      </div>
+
+      <!-- Video Player -->
+      <div class="player-container section-player">
+        <div id="ytPlayer"></div>
+        <button
+          id="startPartyOverlay"
+          class="start-party-overlay"
+          onclick="startParty()"
+        >
+          ▶ Click to Start Party
+        </button>
       </div>
     </div>
 
@@ -554,8 +628,11 @@
       }
 
       function renderDefaultPlaylistStatus() {
-        const container = document.getElementById("playlistNowPlaying");
-        container.innerHTML = "";
+        const nowPlayingContainer = document.getElementById(
+          "playlistNowPlaying",
+        );
+        const statusEl = document.getElementById("playlistStatus");
+        nowPlayingContainer.innerHTML = "";
 
         const isPlaylistPlaying =
           currentSource === "playlist" &&
@@ -566,22 +643,14 @@
           const strong = document.createElement("strong");
           strong.textContent =
             defaultPlaylistItems[defaultPlaylistIndex].title;
-          const status = document.createElement("span");
-          status.className = "playlist-status";
-          status.textContent = `Now Playing • Track ${defaultPlaylistIndex + 1} of ${defaultPlaylistItems.length}`;
-          container.appendChild(strong);
-          container.appendChild(status);
+          nowPlayingContainer.appendChild(strong);
+          statusEl.textContent = "Now Playing";
+        } else if (defaultPlaylistItems.length > 0) {
+          statusEl.textContent = "Paused for guest queue";
+        } else if (DEFAULT_PLAYLIST_IDS.length > 0) {
+          statusEl.textContent = "Loading playlist…";
         } else {
-          const status = document.createElement("span");
-          status.className = "playlist-status";
-          if (defaultPlaylistItems.length > 0) {
-            status.textContent = `${defaultPlaylistItems.length} songs loaded • paused for guest queue`;
-          } else if (DEFAULT_PLAYLIST_IDS.length > 0) {
-            status.textContent = "Loading playlist…";
-          } else {
-            status.textContent = "No default playlist configured";
-          }
-          container.appendChild(status);
+          statusEl.textContent = "Not configured";
         }
 
         renderPlaylistUpNext();
@@ -724,6 +793,11 @@
         const queueList = document.getElementById("queueList");
         queueList.innerHTML = "";
 
+        if (queue.length === 0) {
+          renderQueueSkeleton(queueList);
+          return;
+        }
+
         queue.forEach((song, index) => {
           const li = document.createElement("li");
           li.className = `queue-item ${index === 0 ? "playing" : ""}`;
@@ -764,6 +838,28 @@
           li.appendChild(actions);
           queueList.appendChild(li);
         });
+      }
+
+      function renderQueueSkeleton(queueList) {
+        const li = document.createElement("li");
+        li.className = "queue-item queue-skeleton";
+
+        const info = document.createElement("div");
+        info.className = "skeleton-lines";
+        const line1 = document.createElement("div");
+        line1.className = "skeleton-line skeleton-line-title";
+        const line2 = document.createElement("div");
+        line2.className = "skeleton-line skeleton-line-subtitle";
+        info.appendChild(line1);
+        info.appendChild(line2);
+
+        const label = document.createElement("span");
+        label.className = "skeleton-label";
+        label.textContent = "Waiting for a song request…";
+
+        li.appendChild(info);
+        li.appendChild(label);
+        queueList.appendChild(li);
       }
 
       function moveSongUp(index) {
@@ -808,6 +904,8 @@
             ? url
             : null;
       }
+
+      renderQueue();
     </script>
   </body>
 </html>
