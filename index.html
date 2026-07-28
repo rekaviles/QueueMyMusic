@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Digital Jukebox Player</title>
+    <style>
+      :root {
+        --bg-color: #0f172a;
+        --card-bg: #1e293b;
+        --accent-color: #8b5cf6;
+        --accent-hover: #7c3aed;
+        --text-primary: #f8fafc;
+        --text-secondary: #94a3b8;
+        --border-color: #334155;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+
+      body {
+        background-color: var(--bg-color);
+        color: var(--text-primary);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        padding: 20px;
+      }
+
+      .jukebox-container {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        gap: 20px;
+        width: 100%;
+        max-width: 1100px;
+        height: 85vh;
+      }
+
+      .video-section {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        min-height: 0;
+      }
+
+      .playlist-panel {
+        flex: 1;
+        overflow: hidden;
+      }
+
+      .playlist-now-playing {
+        padding: 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .playlist-now-playing strong {
+        font-size: 0.9rem;
+      }
+
+      .playlist-status {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+      }
+
+      .playlist-up-next {
+        list-style: none;
+        padding: 0 15px 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        overflow-y: auto;
+      }
+
+      .playlist-up-next li {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 6px 10px;
+        background-color: #0f172a;
+        border-radius: 6px;
+        font-size: 0.8rem;
+      }
+
+      .playlist-up-next .up-next-label {
+        color: var(--text-secondary);
+        flex-shrink: 0;
+      }
+
+      .playlist-up-next .up-next-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      @media (max-width: 768px) {
+        .jukebox-container {
+          grid-template-columns: 1fr;
+          height: auto;
+        }
+      }
+
+      .panel {
+        background-color: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .panel-header {
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--border-color);
+        font-size: 1rem;
+        font-weight: 600;
+      }
+
+      .music-section {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+      }
+
+      /* Player Screen */
+      .player-container {
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        aspect-ratio: 16 / 9;
+        width: 100%;
+        position: relative;
+      }
+
+      #ytPlayer {
+        width: 100%;
+        height: 100%;
+      }
+
+      .start-party-overlay {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(15, 23, 42, 0.85);
+        color: var(--text-primary);
+        border: none;
+        cursor: pointer;
+        font-size: 1.1rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        z-index: 10;
+      }
+
+      .start-party-overlay:hover {
+        background: rgba(15, 23, 42, 0.7);
+      }
+
+      .start-party-overlay.hidden {
+        display: none;
+      }
+
+      .search-box {
+        padding: 15px;
+        background-color: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+      }
+
+      .search-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .search-box input {
+        flex: 1;
+        padding: 10px 14px;
+        background: #0f172a;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        color: white;
+        font-size: 0.95rem;
+        outline: none;
+      }
+
+      .search-box button {
+        background: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 0 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      .search-results {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 150px;
+        overflow-y: auto;
+      }
+
+      .song-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 8px 12px;
+        background-color: #0f172a;
+        border-radius: 6px;
+      }
+
+      .song-info strong {
+        display: block;
+        font-size: 0.9rem;
+      }
+
+      .song-info span {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+      }
+
+      .btn-add {
+        background-color: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 6px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 600;
+      }
+
+      .queue-panel {
+        flex: 1;
+        overflow: hidden;
+      }
+
+      .queue-list {
+        list-style: none;
+        padding: 15px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .queue-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px;
+        background-color: #0f172a;
+        border-radius: 8px;
+      }
+
+      .queue-item.playing {
+        border: 1px solid var(--accent-color);
+        background-color: #1e1b4b;
+      }
+
+      .queue-index {
+        font-weight: bold;
+        color: var(--accent-color);
+        width: 20px;
+        flex-shrink: 0;
+      }
+
+      .queue-item .song-info {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .queue-actions {
+        display: flex;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .queue-actions button {
+        background: transparent;
+        border: 1px solid var(--border-color);
+        color: var(--text-secondary);
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.9rem;
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .queue-actions button:hover:not(:disabled) {
+        background: var(--border-color);
+        color: var(--text-primary);
+      }
+
+      .queue-actions button:disabled {
+        opacity: 0.3;
+        cursor: default;
+      }
+
+      .queue-actions .btn-remove:hover:not(:disabled) {
+        background: #7f1d1d;
+        border-color: #7f1d1d;
+        color: white;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="jukebox-container">
+      <!-- Left Column: Queue & Search -->
+      <div class="music-section">
+        <!-- Song Queue -->
+        <div class="panel queue-panel">
+          <div class="panel-header">Jukebox Queue</div>
+          <ul class="queue-list" id="queueList"></ul>
+        </div>
+
+        <!-- Search Box -->
+        <div class="search-box">
+          <div class="search-row">
+            <input
+              type="text"
+              id="searchInput"
+              placeholder="Search song title or YouTube video ID..."
+              onkeypress="handleSearchKey(event)"
+            />
+            <button onclick="executeSearch()">Search</button>
+          </div>
+          <div class="search-results" id="searchResults"></div>
+        </div>
+      </div>
+
+      <!-- Right Column: Video Player & Default Playlist -->
+      <div class="video-section">
+        <div class="player-container">
+          <div id="ytPlayer"></div>
+          <button
+            id="startPartyOverlay"
+            class="start-party-overlay"
+            onclick="startParty()"
+          >
+            ▶ Click to Start Party
+          </button>
+        </div>
+
+        <div class="panel playlist-panel">
+          <div class="panel-header">Default Playlist</div>
+          <div class="playlist-now-playing" id="playlistNowPlaying">
+            <span class="playlist-status">Loading playlist…</span>
+          </div>
+          <ul class="playlist-up-next" id="playlistUpNext"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- YouTube IFrame API -->
+    <script src="https://www.youtube.com/iframe_api"></script>
+
+    <script>
+      // Optional: Paste a free YouTube Data API key here to enable live YouTube search.
+      // If left empty, search uses a demo preset library or direct YouTube Video IDs/URLs.
+      const YOUTUBE_API_KEY = "AIzaSyArXu5ln_c62D1esl2pa5l7l2wE67309Iw";
+
+      // Admin-configured fallback playlists (up to 5): merged into one combined
+      // playlist that plays continuously whenever the guest queue is empty.
+      const DEFAULT_PLAYLIST_IDS = [
+        "PLfwf9NPfdR5M",
+        "PLELQRb9Ekr-1FNV8UHWfNM0elKr-UP__6",
+      ].slice(0, 5);
+
+      let player;
+      let isPlayerReady = false;
+      let isPlaying = false;
+      let queue = [];
+      let partyStarted = false;
+
+      // "queue" = playing from the guest queue, "playlist" = playing from the default playlist
+      let currentSource = null;
+      let defaultPlaylistItems = [];
+      let defaultPlaylistIndex = -1;
+
+      // Sample preset songs for search fallback
+      const demoDatabase = [
+        {
+          id: "fJ9rUzIMcZQ",
+          title: "Queen - Bohemian Rhapsody",
+          artist: "Official Audio",
+        },
+        {
+          id: "4NRXx6U8ABQ",
+          title: "The Weeknd - Blinding Lights",
+          artist: "Official Audio",
+        },
+        {
+          id: "kJQP7kiw5Fk",
+          title: "Luis Fonsi - Despacito",
+          artist: "ft. Daddy Yankee",
+        },
+        {
+          id: "09R8_2nJtjg",
+          title: "Maroon 5 - Sugar",
+          artist: "Official Audio",
+        },
+        {
+          id: "JGwWNGJdvx8",
+          title: "Ed Sheeran - Shape of You",
+          artist: "Official Audio",
+        },
+      ];
+
+      // Load YouTube Player API
+      function onYouTubeIframeAPIReady() {
+        player = new YT.Player("ytPlayer", {
+          height: "100%",
+          width: "100%",
+          playerVars: {
+            autoplay: 1,
+            controls: 1,
+            cc_load_policy: 0,
+          },
+          events: {
+            onReady: onPlayerReady,
+            onStateChange: onPlayerStateChange,
+          },
+        });
+      }
+
+      function onPlayerReady(event) {
+        isPlayerReady = true;
+        player.setVolume(100);
+        player.unloadModule("captions");
+        if (DEFAULT_PLAYLIST_IDS.length > 0) {
+          loadDefaultPlaylists();
+        }
+      }
+
+      // Fired by the "Click to Start Party" overlay. This user gesture is
+      // what allows the browser to permit audible playback going forward.
+      function startParty() {
+        if (partyStarted) return;
+        partyStarted = true;
+        document.getElementById("startPartyOverlay").classList.add("hidden");
+
+        if (queue.length > 0) {
+          playCurrentSong();
+        } else if (defaultPlaylistItems.length > 0) {
+          playNextInDefaultPlaylist();
+        }
+      }
+
+      // Handle auto-advancing when a song ends
+      function onPlayerStateChange(event) {
+        // YT.PlayerState.ENDED === 0
+        if (event.data !== 0) return;
+
+        if (currentSource === "queue") {
+          queue.shift(); // Remove completed song
+          renderQueue();
+        }
+
+        if (queue.length > 0) {
+          playCurrentSong();
+        } else {
+          isPlaying = false;
+          playNextInDefaultPlaylist();
+        }
+      }
+
+      function playCurrentSong() {
+        if (queue.length > 0 && isPlayerReady) {
+          isPlaying = true;
+          currentSource = "queue";
+          player.loadVideoById(queue[0].videoId);
+          player.setVolume(100);
+          player.unloadModule("captions");
+          renderQueue();
+          renderDefaultPlaylistStatus();
+        }
+      }
+
+      // Fetch and merge all admin-configured playlists via the YouTube Data API
+      async function loadDefaultPlaylists() {
+        if (!YOUTUBE_API_KEY) return;
+
+        renderDefaultPlaylistStatus();
+
+        try {
+          const merged = [];
+          for (const playlistId of DEFAULT_PLAYLIST_IDS) {
+            let pageToken = "";
+            do {
+              const res = await fetch(
+                `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(playlistId)}&pageToken=${pageToken}&key=${YOUTUBE_API_KEY}`,
+              );
+              const data = await res.json();
+              if (!data.items) break;
+              merged.push(
+                ...data.items
+                  .filter((item) => item.snippet?.resourceId?.videoId)
+                  .map((item) => ({
+                    videoId: item.snippet.resourceId.videoId,
+                    title: item.snippet.title,
+                  })),
+              );
+              pageToken = data.nextPageToken || "";
+            } while (pageToken);
+          }
+
+          defaultPlaylistItems = merged;
+          renderDefaultPlaylistStatus();
+
+          // Only auto-start once the party has been started (browsers block
+          // unmuted autoplay without a prior user gesture on the page).
+          if (partyStarted && !isPlaying && queue.length === 0) {
+            playNextInDefaultPlaylist();
+          }
+        } catch (err) {
+          console.error("Default playlist load error:", err);
+          renderDefaultPlaylistStatus();
+        }
+      }
+
+      // Advance to (and play) the next track in the combined default playlist
+      function playNextInDefaultPlaylist() {
+        if (defaultPlaylistItems.length === 0 || !isPlayerReady) return;
+        if (queue.length > 0) return; // guest queue takes priority
+
+        defaultPlaylistIndex =
+          (defaultPlaylistIndex + 1) % defaultPlaylistItems.length;
+
+        isPlaying = true;
+        currentSource = "playlist";
+        player.loadVideoById(
+          defaultPlaylistItems[defaultPlaylistIndex].videoId,
+        );
+        player.setVolume(100);
+        player.unloadModule("captions");
+        renderDefaultPlaylistStatus();
+      }
+
+      function renderDefaultPlaylistStatus() {
+        const container = document.getElementById("playlistNowPlaying");
+        container.innerHTML = "";
+
+        const isPlaylistPlaying =
+          currentSource === "playlist" &&
+          defaultPlaylistIndex >= 0 &&
+          defaultPlaylistIndex < defaultPlaylistItems.length;
+
+        if (isPlaylistPlaying) {
+          const strong = document.createElement("strong");
+          strong.textContent =
+            defaultPlaylistItems[defaultPlaylistIndex].title;
+          const status = document.createElement("span");
+          status.className = "playlist-status";
+          status.textContent = `Now Playing • Track ${defaultPlaylistIndex + 1} of ${defaultPlaylistItems.length}`;
+          container.appendChild(strong);
+          container.appendChild(status);
+        } else {
+          const status = document.createElement("span");
+          status.className = "playlist-status";
+          if (defaultPlaylistItems.length > 0) {
+            status.textContent = `${defaultPlaylistItems.length} songs loaded • paused for guest queue`;
+          } else if (DEFAULT_PLAYLIST_IDS.length > 0) {
+            status.textContent = "Loading playlist…";
+          } else {
+            status.textContent = "No default playlist configured";
+          }
+          container.appendChild(status);
+        }
+
+        renderPlaylistUpNext();
+      }
+
+      function renderPlaylistUpNext() {
+        const upNextList = document.getElementById("playlistUpNext");
+        upNextList.innerHTML = "";
+
+        const total = defaultPlaylistItems.length;
+        if (total === 0 || defaultPlaylistIndex < 0) return;
+
+        const upcomingCount = Math.min(3, total - 1);
+        for (let i = 1; i <= upcomingCount; i++) {
+          const track = defaultPlaylistItems[(defaultPlaylistIndex + i) % total];
+
+          const li = document.createElement("li");
+          const label = document.createElement("span");
+          label.className = "up-next-label";
+          label.textContent = `Next ${i}`;
+          const title = document.createElement("span");
+          title.className = "up-next-title";
+          title.textContent = track.title;
+
+          li.appendChild(label);
+          li.appendChild(title);
+          upNextList.appendChild(li);
+        }
+      }
+
+      // Search logic
+      function handleSearchKey(e) {
+        if (e.key === "Enter") executeSearch();
+      }
+
+      async function executeSearch() {
+        const query = document.getElementById("searchInput").value.trim();
+        const resultsContainer = document.getElementById("searchResults");
+        resultsContainer.innerHTML = "";
+
+        if (!query) return;
+
+        // Direct YouTube URL or ID detection
+        const extractedId = extractVideoID(query);
+        if (extractedId) {
+          addSongToQueue(extractedId, "Custom Video ID / Link", "YouTube");
+          document.getElementById("searchInput").value = "";
+          return;
+        }
+
+        // Live YouTube Search API (if key provided)
+        if (YOUTUBE_API_KEY) {
+          try {
+            const res = await fetch(
+              `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${encodeURIComponent(query)}&type=video&key=${YOUTUBE_API_KEY}`,
+            );
+            const data = await res.json();
+
+            if (data.items) {
+              data.items.forEach((item) => {
+                renderSearchResult(
+                  item.id.videoId,
+                  item.snippet.title,
+                  item.snippet.channelTitle,
+                );
+              });
+              return;
+            }
+          } catch (err) {
+            console.error("YouTube Search Error:", err);
+          }
+        }
+
+        // Demo search fallback
+        const filtered = demoDatabase.filter(
+          (s) =>
+            s.title.toLowerCase().includes(query.toLowerCase()) ||
+            s.artist.toLowerCase().includes(query.toLowerCase()),
+        );
+
+        if (filtered.length > 0) {
+          filtered.forEach((s) => renderSearchResult(s.id, s.title, s.artist));
+        } else {
+          resultsContainer.innerHTML = `<div style="padding:8px; font-size:0.8rem; color:#94a3b8;">No direct match. Tip: Paste any YouTube Video URL or Video ID directly!</div>`;
+        }
+      }
+
+      function renderSearchResult(videoId, title, artist) {
+        const resultsContainer = document.getElementById("searchResults");
+        const item = document.createElement("div");
+        item.className = "song-item";
+
+        const info = document.createElement("div");
+        info.className = "song-info";
+        const strong = document.createElement("strong");
+        strong.textContent = title;
+        const span = document.createElement("span");
+        span.textContent = artist;
+        info.appendChild(strong);
+        info.appendChild(span);
+
+        const button = document.createElement("button");
+        button.className = "btn-add";
+        button.textContent = "+ Queue";
+        button.addEventListener("click", () =>
+          addSongToQueue(videoId, title, "Guest"),
+        );
+
+        item.appendChild(info);
+        item.appendChild(button);
+        resultsContainer.appendChild(item);
+      }
+
+      function addSongToQueue(videoId, title, requestedBy) {
+        const song = { videoId, title, requestedBy };
+        queue.push(song);
+        renderQueue();
+
+        // Clear search UI
+        document.getElementById("searchInput").value = "";
+        document.getElementById("searchResults").innerHTML = "";
+
+        // Queuing a song is itself a user gesture, so it's safe to start
+        // audible playback from here even before the party overlay is clicked.
+        if (!partyStarted) {
+          partyStarted = true;
+          document
+            .getElementById("startPartyOverlay")
+            .classList.add("hidden");
+        }
+
+        // Guest requests always take priority: interrupt the default
+        // playlist if it's what's currently playing (or nothing is).
+        if (!isPlaying || currentSource === "playlist") {
+          playCurrentSong();
+        }
+      }
+
+      function renderQueue() {
+        const queueList = document.getElementById("queueList");
+        queueList.innerHTML = "";
+
+        queue.forEach((song, index) => {
+          const li = document.createElement("li");
+          li.className = `queue-item ${index === 0 ? "playing" : ""}`;
+
+          const indexSpan = document.createElement("span");
+          indexSpan.className = "queue-index";
+          indexSpan.textContent = index === 0 ? "▶" : index + 1;
+
+          const info = document.createElement("div");
+          info.className = "song-info";
+          const strong = document.createElement("strong");
+          strong.textContent = song.title;
+          const span = document.createElement("span");
+          span.textContent = `${index === 0 ? "Now Playing" : "Queued"} • By ${song.requestedBy}`;
+          info.appendChild(strong);
+          info.appendChild(span);
+
+          const actions = document.createElement("div");
+          actions.className = "queue-actions";
+
+          const upBtn = document.createElement("button");
+          upBtn.title = "Move up";
+          upBtn.textContent = "▲";
+          upBtn.disabled = index === 0;
+          upBtn.addEventListener("click", () => moveSongUp(index));
+
+          const removeBtn = document.createElement("button");
+          removeBtn.className = "btn-remove";
+          removeBtn.title = "Remove from queue";
+          removeBtn.textContent = "✕";
+          removeBtn.addEventListener("click", () => removeSongFromQueue(index));
+
+          actions.appendChild(upBtn);
+          actions.appendChild(removeBtn);
+
+          li.appendChild(indexSpan);
+          li.appendChild(info);
+          li.appendChild(actions);
+          queueList.appendChild(li);
+        });
+      }
+
+      function moveSongUp(index) {
+        if (index <= 0 || index >= queue.length) return;
+        [queue[index - 1], queue[index]] = [queue[index], queue[index - 1]];
+
+        // Moving a song into the top slot means it should start playing now
+        if (index - 1 === 0) {
+          playCurrentSong();
+        } else {
+          renderQueue();
+        }
+      }
+
+      function removeSongFromQueue(index) {
+        if (index < 0 || index >= queue.length) return;
+
+        if (index === 0) {
+          // Removing the currently playing song: advance to the next one
+          queue.shift();
+          renderQueue();
+          if (queue.length > 0) {
+            playCurrentSong();
+          } else {
+            isPlaying = false;
+            playNextInDefaultPlaylist();
+          }
+        } else {
+          queue.splice(index, 1);
+          renderQueue();
+        }
+      }
+
+      // Helper functions
+      function extractVideoID(url) {
+        const regExp =
+          /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+        const match = url.match(regExp);
+        return match && match[2].length === 11
+          ? match[2]
+          : url.length === 11
+            ? url
+            : null;
+      }
+    </script>
+  </body>
+</html>
