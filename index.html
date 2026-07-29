@@ -662,8 +662,21 @@
           events: {
             onReady: onPlayerReady,
             onStateChange: onPlayerStateChange,
+            onError: onPlayerError,
           },
         });
+      }
+
+      // A video failed to play (unavailable, removed, embedding disabled, or a
+      // bad ID). Skip it so one broken song can't stall the party.
+      function onPlayerError(event) {
+        if (currentSource === "queue" && queue.length > 0) {
+          // Drop the broken request from the shared queue; the listener advances.
+          queueRef.child(queue[0].key).remove();
+        } else {
+          isPlaying = false;
+          playNextInDefaultPlaylist();
+        }
       }
 
       function onPlayerReady(event) {
@@ -1140,15 +1153,24 @@
       }
 
       // Helper functions
+      // Returns a YouTube video ID only if the input is a real YouTube URL, or
+      // a bare 11-char ID using the valid ID character set. Plain search terms
+      // (e.g. "fatboy slim") return null so they go to search instead.
       function extractVideoID(url) {
+        const trimmed = url.trim();
+
+        // Only treat as a raw ID if it's exactly 11 valid ID characters and
+        // there's no space or "/" (i.e. it isn't a search phrase or a URL).
+        if (/^[A-Za-z0-9_-]{11}$/.test(trimmed)) {
+          return trimmed;
+        }
+
+        // Otherwise, only extract from something that actually looks like a URL.
+        if (!/youtu\.?be/i.test(trimmed)) return null;
         const regExp =
-          /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
-        const match = url.match(regExp);
-        return match && match[2].length === 11
-          ? match[2]
-          : url.length === 11
-            ? url
-            : null;
+          /(?:youtu\.be\/|\/v\/|\/embed\/|watch\?v=|&v=)([A-Za-z0-9_-]{11})/;
+        const match = trimmed.match(regExp);
+        return match ? match[1] : null;
       }
 
       renderQueue();
