@@ -570,6 +570,10 @@
       </div>
     </div>
 
+    <!-- Firebase SDK (compat build) for the shared cross-device queue -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
     <!-- YouTube IFrame API -->
     <script src="https://www.youtube.com/iframe_api"></script>
 
@@ -577,6 +581,22 @@
       // Optional: Paste a free YouTube Data API key here to enable live YouTube search.
       // If left empty, search uses a demo preset library or direct YouTube Video IDs/URLs.
       const YOUTUBE_API_KEY = "AIzaSyArXu5ln_c62D1esl2pa5l7l2wE67309Iw";
+
+      // Firebase — shared queue synced across the host and guest devices.
+      const firebaseConfig = {
+        apiKey: "AIzaSyBCwE4J2lGW-dDbGo4BTLNi9QvZV80xSxE",
+        authDomain: "queuemymusic-75c36.firebaseapp.com",
+        databaseURL: "https://queuemymusic-75c36-default-rtdb.firebaseio.com",
+        projectId: "queuemymusic-75c36",
+        storageBucket: "queuemymusic-75c36.firebasestorage.app",
+        messagingSenderId: "114970133357",
+        appId: "1:114970133357:web:81c5f359fd83377be6d064",
+      };
+
+      firebase.initializeApp(firebaseConfig);
+      const db = firebase.database();
+      const queueRef = db.ref("rooms/party/queue");
+      const nowPlayingRef = db.ref("rooms/party/nowPlaying");
 
       // Admin-configured fallback playlists (up to 5): merged into one combined
       // playlist that plays continuously whenever the guest queue is empty.
@@ -588,8 +608,12 @@
       let player;
       let isPlayerReady = false;
       let isPlaying = false;
+      // Local mirror of the Firebase queue, sorted by `order`. Each item is
+      // { key, videoId, title, requestedBy, order }. Firebase is the source of
+      // truth; this array is rebuilt by the queueRef listener.
       let queue = [];
       let partyStarted = false;
+      let loadedVideoId = null; // guards against re-loading the same video
 
       // "queue" = playing from the guest queue, "playlist" = playing from the default playlist
       let currentSource = null;
@@ -646,8 +670,41 @@
         isPlayerReady = true;
         player.setVolume(100);
         player.unloadModule("captions");
+        subscribeToQueue();
         if (DEFAULT_PLAYLIST_IDS.length > 0) {
           loadDefaultPlaylists();
+        }
+      }
+
+      // Keep the local queue mirror in sync with Firebase. Fires on any change
+      // from this host OR from a guest device.
+      function subscribeToQueue() {
+        queueRef.on("value", (snapshot) => {
+          const val = snapshot.val() || {};
+          queue = Object.entries(val)
+            .map(([key, song]) => ({ key, ...song }))
+            .sort((a, b) => a.order - b.order);
+          renderQueue();
+          syncPlaybackToQueue();
+        });
+      }
+
+      // Single decision point for what should be playing, based on the current
+      // (Firebase-synced) queue. Called whenever the queue or player changes.
+      function syncPlaybackToQueue() {
+        if (!isPlayerReady || !partyStarted) return;
+
+        if (queue.length > 0) {
+          // A guest request takes priority: play the front song if it isn't
+          // already the one loaded.
+          if (queue[0].videoId !== loadedVideoId || currentSource !== "queue") {
+            playCurrentSong();
+          }
+        } else if (currentSource === "queue" || currentSource === null) {
+          // Queue drained (or nothing has played yet): fall back to the
+          // auto playlist.
+          isPlaying = false;
+          playNextInDefaultPlaylist();
         }
       }
 
@@ -670,16 +727,13 @@
         // YT.PlayerState.ENDED === 0
         if (event.data !== 0) return;
 
-        if (currentSource === "queue") {
-          queue.shift(); // Remove completed song
-          renderQueue();
-        }
-
-        if (queue.length > 0) {
-          playCurrentSong();
+        if (currentSource === "queue" && queue.length > 0) {
+          // Remove the finished song from Firebase; the queue listener will
+          // then advance playback to whatever is next (queue or auto playlist).
+          queueRef.child(queue[0].key).remove();
         } else {
+          // An auto-playlist track finished — advance it locally.
           isPlaying = false;
-          renderNowPlaying();
           playNextInDefaultPlaylist();
         }
       }
@@ -688,13 +742,23 @@
         if (queue.length > 0 && isPlayerReady) {
           isPlaying = true;
           currentSource = "queue";
+          loadedVideoId = queue[0].videoId;
           player.loadVideoById(queue[0].videoId);
           player.setVolume(100);
           player.unloadModule("captions");
-          renderQueue();
+          publishNowPlaying(queue[0].title, "queue");
           renderDefaultPlaylistStatus();
           renderNowPlaying();
         }
+      }
+
+      // Publish the currently playing song so guest devices can display it.
+      function publishNowPlaying(title, source) {
+        nowPlayingRef.set({ title, source });
+      }
+
+      function clearNowPlaying() {
+        nowPlayingRef.set(null);
       }
 
       function renderNowPlaying() {
@@ -798,13 +862,14 @@
         defaultPlaylistIndex =
           (defaultPlaylistIndex + 1) % defaultPlaylistItems.length;
 
+        const track = defaultPlaylistItems[defaultPlaylistIndex];
         isPlaying = true;
         currentSource = "playlist";
-        player.loadVideoById(
-          defaultPlaylistItems[defaultPlaylistIndex].videoId,
-        );
+        loadedVideoId = track.videoId;
+        player.loadVideoById(track.videoId);
         player.setVolume(100);
         player.unloadModule("captions");
+        publishNowPlaying(track.title, "playlist");
         renderDefaultPlaylistStatus();
         renderNowPlaying();
       }
@@ -952,9 +1017,18 @@
       }
 
       function addSongToQueue(videoId, title, requestedBy) {
-        const song = { videoId, title, requestedBy };
-        queue.push(song);
-        renderQueue();
+        // Append to the shared Firebase queue. Ordering is by `order` (an
+        // increasing timestamp), so new songs go to the back. The queueRef
+        // listener will re-render and drive playback for every device.
+        const nextOrder =
+          queue.length > 0 ? queue[queue.length - 1].order + 1 : Date.now();
+        queueRef.push({
+          videoId,
+          title,
+          requestedBy,
+          order: nextOrder,
+          addedAt: firebase.database.ServerValue.TIMESTAMP,
+        });
         closeSearchModal();
 
         // Queuing a song is itself a user gesture, so it's safe to start
@@ -964,12 +1038,6 @@
           document
             .getElementById("startPartyOverlay")
             .classList.add("hidden");
-        }
-
-        // Guest requests always take priority: interrupt the default
-        // playlist if it's what's currently playing (or nothing is).
-        if (!isPlaying || currentSource === "playlist") {
-          playCurrentSong();
         }
       }
 
@@ -1053,34 +1121,22 @@
 
       function moveSongUp(index) {
         if (index <= 0 || index >= queue.length) return;
-        [queue[index - 1], queue[index]] = [queue[index], queue[index - 1]];
 
-        // Moving a song into the top slot means it should start playing now
-        if (index - 1 === 0) {
-          playCurrentSong();
-        } else {
-          renderQueue();
-        }
+        // Swap the two songs' `order` values in Firebase; the queue listener
+        // re-renders and (if this moved a song into the front slot) plays it.
+        const a = queue[index - 1];
+        const b = queue[index];
+        const updates = {};
+        updates[`${a.key}/order`] = b.order;
+        updates[`${b.key}/order`] = a.order;
+        queueRef.update(updates);
       }
 
       function removeSongFromQueue(index) {
         if (index < 0 || index >= queue.length) return;
-
-        if (index === 0) {
-          // Removing the currently playing song: advance to the next one
-          queue.shift();
-          renderQueue();
-          if (queue.length > 0) {
-            playCurrentSong();
-          } else {
-            isPlaying = false;
-            renderNowPlaying();
-            playNextInDefaultPlaylist();
-          }
-        } else {
-          queue.splice(index, 1);
-          renderQueue();
-        }
+        // Remove from Firebase; the listener handles re-render and, if the
+        // currently playing song was removed, advancing playback.
+        queueRef.child(queue[index].key).remove();
       }
 
       // Helper functions

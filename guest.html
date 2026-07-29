@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Queue My Music — Request a Song</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎵</text></svg>"
+    />
+    <style>
+      :root {
+        --bg-color: #0f172a;
+        --card-bg: #1e293b;
+        --accent-color: #8b5cf6;
+        --accent-hover: #7c3aed;
+        --text-primary: #f8fafc;
+        --text-secondary: #94a3b8;
+        --border-color: #334155;
+        --now-playing-color: #facc15;
+        --now-playing-bg: #3f3410;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+
+      body {
+        background-color: var(--bg-color);
+        color: var(--text-primary);
+        min-height: 100vh;
+        padding: 16px;
+      }
+
+      .guest-container {
+        max-width: 500px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .app-title {
+        text-align: center;
+        font-size: 1.3rem;
+        font-weight: 700;
+        padding: 4px 0;
+      }
+
+      .app-title .guest-name {
+        display: block;
+        font-size: 0.85rem;
+        font-weight: normal;
+        color: var(--text-secondary);
+        margin-top: 4px;
+      }
+
+      .app-title .change-name {
+        background: none;
+        border: none;
+        color: var(--accent-color);
+        cursor: pointer;
+        font-size: 0.85rem;
+        text-decoration: underline;
+        padding: 0;
+      }
+
+      .panel {
+        background-color: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .panel-header {
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--border-color);
+        font-size: 1rem;
+        font-weight: 600;
+      }
+
+      /* Now Playing (yellow accent, matches host) */
+      .now-playing-panel {
+        border-color: var(--now-playing-color);
+        box-shadow: 0 0 0 1px var(--now-playing-color);
+      }
+
+      .now-playing-panel .panel-header {
+        background-color: var(--now-playing-bg);
+        color: var(--now-playing-color);
+        border-bottom-color: var(--now-playing-color);
+      }
+
+      .now-playing-panel #nowPlaying {
+        padding: 15px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background-color: var(--now-playing-bg);
+      }
+
+      .now-playing-info {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .now-playing-info strong {
+        display: block;
+        font-size: 1rem;
+        color: var(--now-playing-color);
+      }
+
+      .now-playing-info span {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+      }
+
+      .now-playing-skeleton {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .now-playing-skeleton .skeleton-label {
+        text-align: left;
+      }
+
+      /* Requested Songs list */
+      .queue-list {
+        list-style: none;
+        padding: 15px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 45vh;
+        overflow-y: auto;
+      }
+
+      .queue-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px;
+        background-color: #0f172a;
+        border-radius: 8px;
+      }
+
+      .queue-index {
+        font-weight: bold;
+        color: var(--accent-color);
+        width: 20px;
+        flex-shrink: 0;
+      }
+
+      .queue-item .song-info {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .song-info strong {
+        display: block;
+        font-size: 0.9rem;
+      }
+
+      .song-info span {
+        font-size: 0.75rem;
+        color: var(--text-secondary);
+      }
+
+      /* Search */
+      .search-box {
+        padding: 15px;
+        border-top: 1px solid var(--border-color);
+      }
+
+      .search-open-btn {
+        width: 100%;
+        background: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 14px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 1rem;
+      }
+
+      .search-open-btn:hover {
+        background: var(--accent-hover);
+      }
+
+      .search-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.7);
+        z-index: 2000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .search-modal.hidden {
+        display: none;
+      }
+
+      .search-modal-content {
+        background-color: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        width: 100%;
+        max-width: 600px;
+        max-height: 90vh;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .search-modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 1.1rem;
+        font-weight: 600;
+      }
+
+      .search-modal-close {
+        background: transparent;
+        border: 1px solid var(--border-color);
+        color: var(--text-primary);
+        width: 32px;
+        height: 32px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 1rem;
+      }
+
+      .search-modal-close:hover {
+        background: var(--border-color);
+      }
+
+      .search-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .search-row input {
+        flex: 1;
+        padding: 10px 14px;
+        background: #0f172a;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        color: white;
+        font-size: 0.95rem;
+        outline: none;
+      }
+
+      .search-row button {
+        background: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 0 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
+      .search-results {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 55vh;
+        overflow-y: auto;
+      }
+
+      .song-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        background-color: #0f172a;
+        border-radius: 6px;
+      }
+
+      .btn-add {
+        background-color: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 8px 14px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+
+      /* Skeleton */
+      .queue-skeleton {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .skeleton-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .skeleton-line {
+        height: 10px;
+        border-radius: 4px;
+        background: linear-gradient(
+          90deg,
+          var(--border-color) 25%,
+          #3f4c67 50%,
+          var(--border-color) 75%
+        );
+        background-size: 200% 100%;
+        animation: skeleton-shimmer 1.5s ease-in-out infinite;
+      }
+
+      .skeleton-line-title {
+        width: 60%;
+      }
+
+      .skeleton-line-subtitle {
+        width: 40%;
+      }
+
+      .skeleton-label {
+        font-size: 0.8rem;
+        color: var(--text-secondary);
+        text-align: center;
+      }
+
+      @keyframes skeleton-shimmer {
+        0% {
+          background-position: 200% 0;
+        }
+        100% {
+          background-position: -200% 0;
+        }
+      }
+
+      /* Toast confirmation */
+      .toast {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%) translateY(100px);
+        background: #166534;
+        color: white;
+        padding: 14px 20px;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 0.95rem;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+        z-index: 3000;
+        opacity: 0;
+        transition:
+          transform 0.3s ease,
+          opacity 0.3s ease;
+        max-width: 90vw;
+        text-align: center;
+      }
+
+      .toast.show {
+        transform: translateX(-50%) translateY(0);
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="guest-container">
+      <div class="app-title">
+        🎵 Request a Song
+        <span class="guest-name" id="guestNameLabel"></span>
+      </div>
+
+      <!-- Now Playing -->
+      <div class="panel now-playing-panel">
+        <div class="panel-header">Now Playing</div>
+        <div id="nowPlaying"></div>
+      </div>
+
+      <!-- Requested Songs -->
+      <div class="panel">
+        <div class="panel-header">Requested Songs</div>
+        <ul class="queue-list" id="queueList"></ul>
+        <div class="search-box">
+          <button class="search-open-btn" onclick="openSearchModal()">
+            🔍 Search for a Song
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-screen Search Modal -->
+    <div id="searchModal" class="search-modal hidden">
+      <div class="search-modal-content">
+        <div class="search-modal-header">
+          <span>Search for a Song</span>
+          <button
+            class="search-modal-close"
+            onclick="closeSearchModal()"
+            aria-label="Close search"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="search-row">
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search song title or YouTube video ID..."
+            onkeypress="handleSearchKey(event)"
+          />
+          <button onclick="executeSearch()">Search</button>
+        </div>
+        <div class="search-results" id="searchResults"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <!-- Firebase SDK (compat build) for the shared cross-device queue -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+    <script>
+      // Same YouTube Data API key as the host page (restricted to this origin).
+      const YOUTUBE_API_KEY = "AIzaSyArXu5ln_c62D1esl2pa5l7l2wE67309Iw";
+
+      // Same Firebase project as the host page — this is what makes the queue shared.
+      const firebaseConfig = {
+        apiKey: "AIzaSyBCwE4J2lGW-dDbGo4BTLNi9QvZV80xSxE",
+        authDomain: "queuemymusic-75c36.firebaseapp.com",
+        databaseURL: "https://queuemymusic-75c36-default-rtdb.firebaseio.com",
+        projectId: "queuemymusic-75c36",
+        storageBucket: "queuemymusic-75c36.firebasestorage.app",
+        messagingSenderId: "114970133357",
+        appId: "1:114970133357:web:81c5f359fd83377be6d064",
+      };
+
+      firebase.initializeApp(firebaseConfig);
+      const db = firebase.database();
+      const queueRef = db.ref("rooms/party/queue");
+      const nowPlayingRef = db.ref("rooms/party/nowPlaying");
+
+      let queue = [];
+
+      // Sample preset songs for search fallback (mirrors the host page)
+      const demoDatabase = [
+        {
+          id: "fJ9rUzIMcZQ",
+          title: "Queen - Bohemian Rhapsody",
+          artist: "Official Audio",
+        },
+        {
+          id: "4NRXx6U8ABQ",
+          title: "The Weeknd - Blinding Lights",
+          artist: "Official Audio",
+        },
+        {
+          id: "kJQP7kiw5Fk",
+          title: "Luis Fonsi - Despacito",
+          artist: "ft. Daddy Yankee",
+        },
+        {
+          id: "09R8_2nJtjg",
+          title: "Maroon 5 - Sugar",
+          artist: "Official Audio",
+        },
+        {
+          id: "JGwWNGJdvx8",
+          title: "Ed Sheeran - Shape of You",
+          artist: "Official Audio",
+        },
+      ];
+
+      // ---- Guest name (prompted once, stored in localStorage) ----
+      const GUEST_NAME_KEY = "qmm-guest-name";
+
+      function getGuestName() {
+        return localStorage.getItem(GUEST_NAME_KEY) || "Guest";
+      }
+
+      function promptForName(force) {
+        const existing = localStorage.getItem(GUEST_NAME_KEY);
+        if (existing && !force) return;
+        const entered = window.prompt(
+          "What name should your song requests show?",
+          existing || "",
+        );
+        if (entered !== null) {
+          const trimmed = entered.trim();
+          localStorage.setItem(GUEST_NAME_KEY, trimmed || "Guest");
+        } else if (!existing) {
+          localStorage.setItem(GUEST_NAME_KEY, "Guest");
+        }
+        renderGuestNameLabel();
+      }
+
+      function renderGuestNameLabel() {
+        const label = document.getElementById("guestNameLabel");
+        label.textContent = "";
+        const text = document.createTextNode(`Requesting as ${getGuestName()} `);
+        const btn = document.createElement("button");
+        btn.className = "change-name";
+        btn.textContent = "(change)";
+        btn.addEventListener("click", () => promptForName(true));
+        label.appendChild(text);
+        label.appendChild(btn);
+      }
+
+      // ---- Live sync from Firebase ----
+      queueRef.on("value", (snapshot) => {
+        const val = snapshot.val() || {};
+        queue = Object.entries(val)
+          .map(([key, song]) => ({ key, ...song }))
+          .sort((a, b) => a.order - b.order);
+        renderQueue();
+      });
+
+      nowPlayingRef.on("value", (snapshot) => {
+        renderNowPlaying(snapshot.val());
+      });
+
+      function renderNowPlaying(np) {
+        const container = document.getElementById("nowPlaying");
+        container.innerHTML = "";
+
+        if (np && np.title) {
+          const info = document.createElement("div");
+          info.className = "now-playing-info";
+          const strong = document.createElement("strong");
+          strong.textContent = np.title;
+          const span = document.createElement("span");
+          span.textContent =
+            np.source === "queue" ? "Requested song" : "Auto playlist";
+          info.appendChild(strong);
+          info.appendChild(span);
+          container.appendChild(info);
+          return;
+        }
+
+        const skeleton = document.createElement("div");
+        skeleton.className = "now-playing-skeleton";
+        const lines = document.createElement("div");
+        lines.className = "skeleton-lines";
+        const line1 = document.createElement("div");
+        line1.className = "skeleton-line skeleton-line-title";
+        const line2 = document.createElement("div");
+        line2.className = "skeleton-line skeleton-line-subtitle";
+        lines.appendChild(line1);
+        lines.appendChild(line2);
+        const label = document.createElement("span");
+        label.className = "skeleton-label";
+        label.textContent = "Nothing playing right now";
+        skeleton.appendChild(lines);
+        skeleton.appendChild(label);
+        container.appendChild(skeleton);
+      }
+
+      function renderQueue() {
+        const queueList = document.getElementById("queueList");
+        queueList.innerHTML = "";
+
+        // The song at index 0 is what's currently playing (shown in Now
+        // Playing), so the list shows only what's upcoming.
+        const upcoming = queue.slice(1);
+
+        if (upcoming.length === 0) {
+          renderQueueSkeleton(queueList);
+          return;
+        }
+
+        upcoming.forEach((song, i) => {
+          const li = document.createElement("li");
+          li.className = "queue-item";
+
+          const indexSpan = document.createElement("span");
+          indexSpan.className = "queue-index";
+          indexSpan.textContent = i + 1;
+
+          const info = document.createElement("div");
+          info.className = "song-info";
+          const strong = document.createElement("strong");
+          strong.textContent = song.title;
+          const span = document.createElement("span");
+          span.textContent = `Queued • By ${song.requestedBy}`;
+          info.appendChild(strong);
+          info.appendChild(span);
+
+          li.appendChild(indexSpan);
+          li.appendChild(info);
+          queueList.appendChild(li);
+        });
+      }
+
+      function renderQueueSkeleton(queueList) {
+        const li = document.createElement("li");
+        li.className = "queue-item queue-skeleton";
+
+        const info = document.createElement("div");
+        info.className = "skeleton-lines";
+        const line1 = document.createElement("div");
+        line1.className = "skeleton-line skeleton-line-title";
+        const line2 = document.createElement("div");
+        line2.className = "skeleton-line skeleton-line-subtitle";
+        info.appendChild(line1);
+        info.appendChild(line2);
+
+        const label = document.createElement("span");
+        label.className = "skeleton-label";
+        label.textContent = "No songs requested yet — add one!";
+
+        li.appendChild(info);
+        li.appendChild(label);
+        queueList.appendChild(li);
+      }
+
+      // ---- Search (mirrors host page) ----
+      function handleSearchKey(e) {
+        if (e.key === "Enter") executeSearch();
+      }
+
+      async function executeSearch() {
+        const query = document.getElementById("searchInput").value.trim();
+        const resultsContainer = document.getElementById("searchResults");
+        resultsContainer.innerHTML = "";
+
+        if (!query) return;
+
+        const extractedId = extractVideoID(query);
+        if (extractedId) {
+          addSongToQueue(extractedId, "Custom Video ID / Link");
+          return;
+        }
+
+        if (YOUTUBE_API_KEY) {
+          try {
+            const res = await fetch(
+              `https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=5&q=${encodeURIComponent(query)}&type=video&key=${YOUTUBE_API_KEY}`,
+            );
+            const data = await res.json();
+
+            if (data.items) {
+              data.items.forEach((item) => {
+                renderSearchResult(
+                  item.id.videoId,
+                  item.snippet.title,
+                  item.snippet.channelTitle,
+                );
+              });
+              return;
+            }
+          } catch (err) {
+            console.error("YouTube Search Error:", err);
+          }
+        }
+
+        const filtered = demoDatabase.filter(
+          (s) =>
+            s.title.toLowerCase().includes(query.toLowerCase()) ||
+            s.artist.toLowerCase().includes(query.toLowerCase()),
+        );
+
+        if (filtered.length > 0) {
+          filtered.forEach((s) => renderSearchResult(s.id, s.title, s.artist));
+        } else {
+          resultsContainer.innerHTML = `<div style="padding:8px; font-size:0.8rem; color:#94a3b8;">No direct match. Tip: Paste any YouTube Video URL or Video ID directly!</div>`;
+        }
+      }
+
+      function renderSearchResult(videoId, title, artist) {
+        const resultsContainer = document.getElementById("searchResults");
+        const item = document.createElement("div");
+        item.className = "song-item";
+
+        const info = document.createElement("div");
+        info.className = "song-info";
+        const strong = document.createElement("strong");
+        strong.textContent = title;
+        const span = document.createElement("span");
+        span.textContent = artist;
+        info.appendChild(strong);
+        info.appendChild(span);
+
+        const button = document.createElement("button");
+        button.className = "btn-add";
+        button.textContent = "+ Queue";
+        button.addEventListener("click", () => addSongToQueue(videoId, title));
+
+        item.appendChild(info);
+        item.appendChild(button);
+        resultsContainer.appendChild(item);
+      }
+
+      function openSearchModal() {
+        document.getElementById("searchModal").classList.remove("hidden");
+        document.getElementById("searchInput").focus();
+      }
+
+      function closeSearchModal() {
+        document.getElementById("searchModal").classList.add("hidden");
+        document.getElementById("searchInput").value = "";
+        document.getElementById("searchResults").innerHTML = "";
+      }
+
+      // Guests can only append to the shared queue.
+      function addSongToQueue(videoId, title) {
+        const nextOrder =
+          queue.length > 0 ? queue[queue.length - 1].order + 1 : Date.now();
+        queueRef.push({
+          videoId,
+          title,
+          requestedBy: getGuestName(),
+          order: nextOrder,
+          addedAt: firebase.database.ServerValue.TIMESTAMP,
+        });
+        closeSearchModal();
+        showToast(`✅ Added “${title}” to the queue!`);
+      }
+
+      let toastTimer = null;
+      function showToast(message) {
+        const toast = document.getElementById("toast");
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 3000);
+      }
+
+      function extractVideoID(url) {
+        const regExp =
+          /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+        const match = url.match(regExp);
+        return match && match[2].length === 11
+          ? match[2]
+          : url.length === 11
+            ? url
+            : null;
+      }
+
+      // ---- Init ----
+      promptForName(false);
+      renderGuestNameLabel();
+      renderQueue();
+      renderNowPlaying(null);
+    </script>
+  </body>
+</html>
