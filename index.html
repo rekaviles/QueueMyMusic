@@ -80,17 +80,6 @@
         gap: 8px;
       }
 
-      .playlist-now-playing {
-        padding: 15px 15px 0;
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-
-      .playlist-now-playing strong {
-        font-size: 0.9rem;
-      }
-
       .playlist-status {
         font-size: 0.75rem;
         color: var(--text-secondary);
@@ -102,7 +91,7 @@
 
       .playlist-up-next {
         list-style: none;
-        padding: 0 15px 15px;
+        padding: 15px;
         display: flex;
         flex-direction: column;
         gap: 6px;
@@ -512,15 +501,14 @@
   </head>
   <body>
     <div class="jukebox-container">
-      <!-- Default Playlist -->
+      <!-- Auto Playlist -->
       <div class="panel playlist-panel section-playlist">
         <div class="panel-header playlist-header">
-          <span>Default Playlist</span>
+          <span>Auto Playlist</span>
           <span class="playlist-status" id="playlistStatus"
             >Loading playlist…</span
           >
         </div>
-        <div class="playlist-now-playing" id="playlistNowPlaying"></div>
         <ul class="playlist-up-next" id="playlistUpNext"></ul>
       </div>
 
@@ -530,9 +518,9 @@
         <div id="nowPlaying"></div>
       </div>
 
-      <!-- Song Queue -->
+      <!-- Requested Songs -->
       <div class="panel queue-panel section-queue">
-        <div class="panel-header">Jukebox Queue</div>
+        <div class="panel-header">Requested Songs</div>
         <ul class="queue-list" id="queueList"></ul>
         <div class="search-box">
           <button class="search-open-btn" onclick="openSearchModal()">
@@ -726,7 +714,7 @@
           defaultPlaylistIndex < defaultPlaylistItems.length
         ) {
           title = defaultPlaylistItems[defaultPlaylistIndex].title;
-          subtitle = "From Default Playlist";
+          subtitle = "From Auto Playlist";
         }
 
         if (title) {
@@ -822,11 +810,7 @@
       }
 
       function renderDefaultPlaylistStatus() {
-        const nowPlayingContainer = document.getElementById(
-          "playlistNowPlaying",
-        );
         const statusEl = document.getElementById("playlistStatus");
-        nowPlayingContainer.innerHTML = "";
 
         const isPlaylistPlaying =
           currentSource === "playlist" &&
@@ -834,10 +818,6 @@
           defaultPlaylistIndex < defaultPlaylistItems.length;
 
         if (isPlaylistPlaying) {
-          const strong = document.createElement("strong");
-          strong.textContent =
-            defaultPlaylistItems[defaultPlaylistIndex].title;
-          nowPlayingContainer.appendChild(strong);
           statusEl.textContent = "Now Playing";
         } else if (defaultPlaylistItems.length > 0) {
           statusEl.textContent = "Paused for guest queue";
