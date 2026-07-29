@@ -379,6 +379,94 @@
         transform: translateX(-50%) translateY(0);
         opacity: 1;
       }
+
+      /* Name prompt modal */
+      .name-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.8);
+        z-index: 4000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+
+      .name-modal.hidden {
+        display: none;
+      }
+
+      .name-modal-content {
+        background-color: var(--card-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        width: 100%;
+        max-width: 420px;
+        padding: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .name-modal-title {
+        font-size: 1.2rem;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .name-modal-content input {
+        padding: 12px 14px;
+        background: #0f172a;
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        color: white;
+        font-size: 1rem;
+        outline: none;
+      }
+
+      .name-modal-save {
+        background: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 12px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 1rem;
+      }
+
+      .name-modal-save:hover {
+        background: var(--accent-hover);
+      }
+
+      .name-modal-cancel {
+        background: transparent;
+        color: var(--text-secondary);
+        border: 1px solid var(--border-color);
+        padding: 10px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 0.9rem;
+      }
+
+      .name-modal-cancel:hover {
+        background: var(--border-color);
+        color: var(--text-primary);
+      }
+
+      .name-modal-cancel.hidden {
+        display: none;
+      }
+
+      .name-modal-error {
+        color: #f87171;
+        font-size: 0.85rem;
+        text-align: center;
+      }
+
+      .name-modal-error.hidden {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -434,11 +522,41 @@
 
     <div class="toast" id="toast"></div>
 
+    <!-- Name prompt modal (custom, so we control the title and can require input) -->
+    <div id="nameModal" class="name-modal hidden">
+      <div class="name-modal-content">
+        <div class="name-modal-title" id="nameModalTitle"></div>
+        <input
+          type="text"
+          id="nameInput"
+          placeholder="Add your name"
+          maxlength="40"
+          onkeypress="handleNameKey(event)"
+        />
+        <button class="name-modal-save" onclick="saveGuestName()">
+          Save
+        </button>
+        <button
+          class="name-modal-cancel hidden"
+          id="nameCancelBtn"
+          onclick="cancelNameModal()"
+        >
+          Cancel
+        </button>
+        <div class="name-modal-error hidden" id="nameError">
+          Please enter a name to continue.
+        </div>
+      </div>
+    </div>
+
     <!-- Firebase SDK (compat build) for the shared cross-device queue -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
     <script>
+      // Event name shown in the "add your name" popup title. Change per party.
+      const EVENT_NAME = "Song Request App (Paco's Birthday!)";
+
       // Same YouTube Data API key as the host page (restricted to this origin).
       const YOUTUBE_API_KEY = "AIzaSyArXu5ln_c62D1esl2pa5l7l2wE67309Iw";
 
@@ -489,32 +607,61 @@
         },
       ];
 
-      // ---- Guest name (prompted once, stored in localStorage) ----
+      // ---- Guest name (prompted once via a custom modal, stored in localStorage) ----
       const GUEST_NAME_KEY = "qmm-guest-name";
 
       function getGuestName() {
         return localStorage.getItem(GUEST_NAME_KEY) || "Guest";
       }
 
+      // Opens the custom name modal. If no name has ever been saved, the modal
+      // is mandatory — it stays up until a non-empty name is entered, so closing
+      // the tab / timing out without entering leaves nothing stored and the
+      // prompt reappears on the next visit (no silent "Guest" fallback).
       function promptForName(force) {
         const existing = localStorage.getItem(GUEST_NAME_KEY);
         if (existing && !force) return;
-        const entered = window.prompt(
-          "What name should your song requests show?",
-          existing || "",
-        );
-        if (entered !== null) {
-          const trimmed = entered.trim();
-          localStorage.setItem(GUEST_NAME_KEY, trimmed || "Guest");
-        } else if (!existing) {
-          localStorage.setItem(GUEST_NAME_KEY, "Guest");
+
+        document.getElementById("nameModalTitle").textContent = EVENT_NAME;
+        const input = document.getElementById("nameInput");
+        input.value = existing || "";
+        document.getElementById("nameError").classList.add("hidden");
+        // Cancel is only offered when a name already exists (the "change name"
+        // flow). On the mandatory first prompt there's no cancel/escape.
+        document
+          .getElementById("nameCancelBtn")
+          .classList.toggle("hidden", !existing);
+        document.getElementById("nameModal").classList.remove("hidden");
+        input.focus();
+      }
+
+      function cancelNameModal() {
+        document.getElementById("nameModal").classList.add("hidden");
+      }
+
+      function handleNameKey(e) {
+        if (e.key === "Enter") saveGuestName();
+      }
+
+      function saveGuestName() {
+        const input = document.getElementById("nameInput");
+        const name = input.value.trim();
+        if (!name) {
+          // Require a real name — don't let them dismiss with an empty value.
+          document.getElementById("nameError").classList.remove("hidden");
+          input.focus();
+          return;
         }
+        localStorage.setItem(GUEST_NAME_KEY, name);
+        document.getElementById("nameModal").classList.add("hidden");
         renderGuestNameLabel();
       }
 
       function renderGuestNameLabel() {
         const label = document.getElementById("guestNameLabel");
         label.textContent = "";
+        // Don't show a name label until the guest has actually set one.
+        if (!localStorage.getItem(GUEST_NAME_KEY)) return;
         const text = document.createTextNode(`Requesting as ${getGuestName()} `);
         const btn = document.createElement("button");
         btn.className = "change-name";
