@@ -1029,7 +1029,17 @@
         document.getElementById("searchResults").innerHTML = "";
       }
 
+      const MAX_QUEUE_SIZE = 50;
+
       function addSongToQueue(videoId, title, requestedBy) {
+        // Cap the shared queue so it can't be flooded (the same limit guests see).
+        if (queue.length >= MAX_QUEUE_SIZE) {
+          alert(
+            `The queue is full (${MAX_QUEUE_SIZE} songs). Please wait for some to play before adding more.`,
+          );
+          return;
+        }
+
         // Append to the shared Firebase queue. Ordering is by `order` (an
         // increasing timestamp), so new songs go to the back. The queueRef
         // listener will re-render and drive playback for every device.

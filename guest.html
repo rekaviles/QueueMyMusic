@@ -867,7 +867,17 @@
       }
 
       // Guests can only append to the shared queue.
+      const MAX_QUEUE_SIZE = 50;
+
       function addSongToQueue(videoId, title) {
+        if (queue.length >= MAX_QUEUE_SIZE) {
+          closeSearchModal();
+          showToast(
+            `⚠️ The queue is full (${MAX_QUEUE_SIZE} songs). Try again soon!`,
+          );
+          return;
+        }
+
         const nextOrder =
           queue.length > 0 ? queue[queue.length - 1].order + 1 : Date.now();
         queueRef.push({

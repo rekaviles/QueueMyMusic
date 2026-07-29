@@ -1,0 +1,25 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "party": {
+        "nowPlaying": {
+          ".read": true,
+          ".write": true,
+          ".validate": "newData.val() == null || (newData.hasChildren(['title', 'source']) && newData.child('title').isString() && newData.child('title').val().length <= 200 && newData.child('source').isString() && (newData.child('source').val() == 'queue' || newData.child('source').val() == 'playlist'))"
+        },
+        "queue": {
+          ".read": true,
+          ".write": true,
+          "$songId": {
+            ".validate": "newData.hasChildren(['videoId', 'title', 'requestedBy', 'order']) && newData.child('videoId').isString() && newData.child('videoId').val().length <= 20 && newData.child('title').isString() && newData.child('title').val().length <= 200 && newData.child('requestedBy').isString() && newData.child('requestedBy').val().length <= 40 && newData.child('order').isNumber()",
+            "$other": {
+              ".validate": "$other == 'videoId' || $other == 'title' || $other == 'requestedBy' || $other == 'order' || $other == 'addedAt'"
+            }
+          }
+        }
+      }
+    }
+  }
+}
