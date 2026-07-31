@@ -617,8 +617,15 @@
 
       // "queue" = playing from the guest queue, "playlist" = playing from the default playlist
       let currentSource = null;
-      let defaultPlaylistItems = [];
-      let defaultPlaylistIndex = -1;
+
+      // Auto Playlist rotation: play SONGS_PER_PLAYLIST songs from one playlist,
+      // then rotate to the next. Each playlist keeps its own `cursor` so it
+      // resumes where it left off rather than restarting from track 1.
+      const SONGS_PER_PLAYLIST = 4;
+      let defaultPlaylists = []; // [{ id, items: [{videoId, title}], cursor }]
+      let activePlaylistIdx = 0; // which playlist's turn it currently is
+      let songsPlayedInTurn = 0; // auto-playlist songs played in the current turn
+      let currentPlaylistTrack = null; // the auto-playlist track currently playing
 
       // Sample preset songs for search fallback
       const demoDatabase = [
@@ -730,7 +737,7 @@
 
         if (queue.length > 0) {
           playCurrentSong();
-        } else if (defaultPlaylistItems.length > 0) {
+        } else if (totalPlaylistItems() > 0) {
           playNextInDefaultPlaylist();
         }
       }
@@ -787,10 +794,9 @@
         } else if (
           isPlaying &&
           currentSource === "playlist" &&
-          defaultPlaylistIndex >= 0 &&
-          defaultPlaylistIndex < defaultPlaylistItems.length
+          currentPlaylistTrack
         ) {
-          title = defaultPlaylistItems[defaultPlaylistIndex].title;
+          title = currentPlaylistTrack.title;
           subtitle = "From Auto Playlist";
         }
 
@@ -825,15 +831,18 @@
         container.appendChild(skeleton);
       }
 
-      // Fetch and merge all admin-configured playlists via the YouTube Data API
+      // Fetch each admin-configured playlist's videos via the YouTube Data API.
+      // Playlists are kept separate (not merged) so each can track its own
+      // resume position as the rotation switches between them.
       async function loadDefaultPlaylists() {
         if (!YOUTUBE_API_KEY) return;
 
         renderDefaultPlaylistStatus();
 
-        try {
-          const merged = [];
-          for (const playlistId of DEFAULT_PLAYLIST_IDS) {
+        const loaded = [];
+        for (const playlistId of DEFAULT_PLAYLIST_IDS) {
+          try {
+            const items = [];
             let pageToken = "";
             do {
               const res = await fetch(
@@ -841,7 +850,7 @@
               );
               const data = await res.json();
               if (!data.items) break;
-              merged.push(
+              items.push(
                 ...data.items
                   .filter((item) => item.snippet?.resourceId?.videoId)
                   .map((item) => ({
@@ -851,31 +860,60 @@
               );
               pageToken = data.nextPageToken || "";
             } while (pageToken);
-          }
 
-          defaultPlaylistItems = merged;
-          renderDefaultPlaylistStatus();
-
-          // Only auto-start once the party has been started (browsers block
-          // unmuted autoplay without a prior user gesture on the page).
-          if (partyStarted && !isPlaying && queue.length === 0) {
-            playNextInDefaultPlaylist();
+            if (items.length > 0) {
+              loaded.push({ id: playlistId, items, cursor: 0 });
+            }
+          } catch (err) {
+            // One bad/unreachable playlist shouldn't take down the others.
+            console.error(`Playlist load error (${playlistId}):`, err);
           }
-        } catch (err) {
-          console.error("Default playlist load error:", err);
-          renderDefaultPlaylistStatus();
+        }
+
+        defaultPlaylists = loaded;
+        renderDefaultPlaylistStatus();
+
+        // Only auto-start once the party has been started (browsers block
+        // unmuted autoplay without a prior user gesture on the page).
+        if (partyStarted && !isPlaying && queue.length === 0) {
+          playNextInDefaultPlaylist();
         }
       }
 
-      // Advance to (and play) the next track in the combined default playlist
+      function totalPlaylistItems() {
+        return defaultPlaylists.reduce((sum, pl) => sum + pl.items.length, 0);
+      }
+
+      // Next playlist index after `idx`, wrapping around. All configured
+      // playlists are guaranteed non-empty (loadDefaultPlaylists filters those
+      // out), so this always returns a valid index as long as any exist.
+      function nextPlaylistIndexFrom(idx) {
+        if (defaultPlaylists.length === 0) return idx;
+        return (idx + 1) % defaultPlaylists.length;
+      }
+
+      // Advance to (and play) the next track in the rotation: SONGS_PER_PLAYLIST
+      // songs per playlist, then switch to the next playlist. Each playlist's
+      // `cursor` persists across rotations, so it resumes rather than restarts.
       function playNextInDefaultPlaylist() {
-        if (defaultPlaylistItems.length === 0 || !isPlayerReady) return;
+        if (defaultPlaylists.length === 0 || !isPlayerReady) return;
         if (queue.length > 0) return; // guest queue takes priority
 
-        defaultPlaylistIndex =
-          (defaultPlaylistIndex + 1) % defaultPlaylistItems.length;
+        // Resuming right after a guest song finished (currentSource is still
+        // "queue" at this point) always starts a fresh turn on the next
+        // playlist, per the confirmed behavior.
+        const resumingAfterGuest = currentSource === "queue";
+        if (resumingAfterGuest || songsPlayedInTurn >= SONGS_PER_PLAYLIST) {
+          activePlaylistIdx = nextPlaylistIndexFrom(activePlaylistIdx);
+          songsPlayedInTurn = 0;
+        }
 
-        const track = defaultPlaylistItems[defaultPlaylistIndex];
+        const pl = defaultPlaylists[activePlaylistIdx];
+        const track = pl.items[pl.cursor];
+        pl.cursor = (pl.cursor + 1) % pl.items.length;
+        songsPlayedInTurn++;
+        currentPlaylistTrack = track;
+
         isPlaying = true;
         currentSource = "playlist";
         loadedVideoId = track.videoId;
@@ -891,13 +929,11 @@
         const statusEl = document.getElementById("playlistStatus");
 
         const isPlaylistPlaying =
-          currentSource === "playlist" &&
-          defaultPlaylistIndex >= 0 &&
-          defaultPlaylistIndex < defaultPlaylistItems.length;
+          currentSource === "playlist" && currentPlaylistTrack !== null;
 
         if (isPlaylistPlaying) {
           statusEl.textContent = "Now Playing";
-        } else if (defaultPlaylistItems.length > 0) {
+        } else if (totalPlaylistItems() > 0) {
           statusEl.textContent = "Paused for guest queue";
         } else if (DEFAULT_PLAYLIST_IDS.length > 0) {
           statusEl.textContent = "Loading playlist…";
@@ -908,24 +944,55 @@
         renderPlaylistUpNext();
       }
 
+      // Pure lookahead: simulates future calls to playNextInDefaultPlaylist()
+      // without mutating any real state, so the Up Next list can show what's
+      // coming even across a playlist rotation.
+      function peekUpcomingPlaylistTracks(count) {
+        if (defaultPlaylists.length === 0) return [];
+
+        // Work on copies so the simulation can't affect real playback state.
+        let simIdx = activePlaylistIdx;
+        let simTurnCount = songsPlayedInTurn;
+        const simCursors = defaultPlaylists.map((pl) => pl.cursor);
+        // Only the very first upcoming pick can be a "resume after guest"
+        // rotation — that reflects a transition that either already happened
+        // or is about to, not a repeatable per-track rule.
+        let pendingGuestRotation = currentSource === "queue";
+
+        const upcoming = [];
+        for (let i = 0; i < count; i++) {
+          if (
+            pendingGuestRotation ||
+            simTurnCount >= SONGS_PER_PLAYLIST
+          ) {
+            simIdx = nextPlaylistIndexFrom(simIdx);
+            simTurnCount = 0;
+          }
+          pendingGuestRotation = false;
+
+          const pl = defaultPlaylists[simIdx];
+          const track = pl.items[simCursors[simIdx]];
+          simCursors[simIdx] = (simCursors[simIdx] + 1) % pl.items.length;
+          simTurnCount++;
+
+          upcoming.push(track);
+          if (upcoming.length >= totalPlaylistItems()) break;
+        }
+
+        return upcoming;
+      }
+
       function renderPlaylistUpNext() {
         const upNextList = document.getElementById("playlistUpNext");
         upNextList.innerHTML = "";
 
-        const total = defaultPlaylistItems.length;
-        if (total === 0) return;
+        const upcoming = peekUpcomingPlaylistTracks(3);
 
-        // Before the party starts, defaultPlaylistIndex is -1, so "next"
-        // correctly resolves to tracks 1, 2, 3 (indices 0, 1, 2).
-        const maxUpcoming = defaultPlaylistIndex < 0 ? total : total - 1;
-        const upcomingCount = Math.min(3, maxUpcoming);
-        for (let i = 1; i <= upcomingCount; i++) {
-          const track = defaultPlaylistItems[(defaultPlaylistIndex + i) % total];
-
+        upcoming.forEach((track, i) => {
           const li = document.createElement("li");
           const label = document.createElement("span");
           label.className = "up-next-label";
-          label.textContent = `Next ${i}`;
+          label.textContent = `Next ${i + 1}`;
           const title = document.createElement("span");
           title.className = "up-next-title";
           title.textContent = track.title;
@@ -933,7 +1000,7 @@
           li.appendChild(label);
           li.appendChild(title);
           upNextList.appendChild(li);
-        }
+        });
       }
 
       // Search logic
