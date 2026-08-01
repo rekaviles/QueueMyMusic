@@ -96,6 +96,8 @@
         flex-direction: column;
         gap: 6px;
         overflow-y: auto;
+        flex: 1;
+        min-height: 0;
       }
 
       .playlist-up-next li {
@@ -117,6 +119,103 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      /* Auto Playlist on/off toggles (pinned footer strip) */
+      .playlist-toggles {
+        padding: 12px 15px;
+        border-top: 1px solid var(--border-color);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+
+      .playlist-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 0.8rem;
+      }
+
+      .playlist-toggle-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .playlist-toggle-row.is-off .playlist-toggle-name {
+        color: var(--text-secondary);
+      }
+
+      /* Slider switch built on a real checkbox for accessibility */
+      .switch {
+        position: relative;
+        display: inline-block;
+        width: 38px;
+        height: 21px;
+        flex-shrink: 0;
+      }
+
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+
+      .switch .slider {
+        position: absolute;
+        cursor: pointer;
+        inset: 0;
+        background-color: var(--border-color);
+        border-radius: 21px;
+        transition: background-color 0.2s;
+      }
+
+      .switch .slider::before {
+        content: "";
+        position: absolute;
+        height: 15px;
+        width: 15px;
+        left: 3px;
+        bottom: 3px;
+        background-color: var(--text-primary);
+        border-radius: 50%;
+        transition: transform 0.2s;
+      }
+
+      .switch input:checked + .slider {
+        background-color: var(--accent-color);
+      }
+
+      .switch input:checked + .slider::before {
+        transform: translateX(17px);
+      }
+
+      .switch input:focus-visible + .slider {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 2px;
+      }
+
+      .switch input:disabled + .slider {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .playlist-reset-btn {
+        background: none;
+        border: none;
+        color: var(--text-secondary);
+        font-size: 0.75rem;
+        text-decoration: underline;
+        cursor: pointer;
+        padding: 2px 0 0;
+        align-self: flex-start;
+      }
+
+      .playlist-reset-btn:hover {
+        color: var(--text-primary);
       }
 
       @media (max-width: 768px) {
@@ -510,6 +609,7 @@
           >
         </div>
         <ul class="playlist-up-next" id="playlistUpNext"></ul>
+        <div class="playlist-toggles" id="playlistToggles"></div>
       </div>
 
       <!-- Now Playing -->
@@ -831,6 +931,63 @@
         container.appendChild(skeleton);
       }
 
+      // ---- Persisted Auto Playlist state (on/off + resume positions) ----
+      const PLAYLIST_STATE_KEY = "qmm-playlist-state";
+
+      function loadPlaylistState() {
+        try {
+          const raw = localStorage.getItem(PLAYLIST_STATE_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object") return null;
+          return parsed;
+        } catch (err) {
+          console.warn("Ignoring corrupt saved playlist state:", err);
+          return null;
+        }
+      }
+
+      function savePlaylistState() {
+        try {
+          const playlists = {};
+          defaultPlaylists.forEach((pl) => {
+            playlists[pl.id] = { enabled: pl.enabled, cursor: pl.cursor };
+          });
+          localStorage.setItem(
+            PLAYLIST_STATE_KEY,
+            JSON.stringify({
+              playlists,
+              activeId: defaultPlaylists[activePlaylistIdx]?.id ?? null,
+              songsPlayedInTurn,
+            }),
+          );
+        } catch (err) {
+          // Storage full / disabled (e.g. private mode) — playback still works.
+          console.warn("Could not save playlist state:", err);
+        }
+      }
+
+      // Fetch friendly playlist titles. All IDs go in ONE request (comma
+      // separated), so this costs a single quota unit no matter how many
+      // playlists are configured. Falls back to "Playlist N" on failure.
+      async function fetchPlaylistTitles(ids) {
+        const titles = {};
+        try {
+          const res = await fetch(
+            `https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=${ids.map(encodeURIComponent).join(",")}&key=${YOUTUBE_API_KEY}`,
+          );
+          const data = await res.json();
+          (data.items || []).forEach((item) => {
+            if (item.id && item.snippet?.title) {
+              titles[item.id] = item.snippet.title;
+            }
+          });
+        } catch (err) {
+          console.error("Playlist title fetch error:", err);
+        }
+        return titles;
+      }
+
       // Fetch each admin-configured playlist's videos via the YouTube Data API.
       // Playlists are kept separate (not merged) so each can track its own
       // resume position as the rotation switches between them.
@@ -838,6 +995,9 @@
         if (!YOUTUBE_API_KEY) return;
 
         renderDefaultPlaylistStatus();
+
+        const saved = loadPlaylistState();
+        const savedPlaylists = saved?.playlists || {};
 
         const loaded = [];
         for (const playlistId of DEFAULT_PLAYLIST_IDS) {
@@ -862,7 +1022,20 @@
             } while (pageToken);
 
             if (items.length > 0) {
-              loaded.push({ id: playlistId, items, cursor: 0 });
+              const savedEntry = savedPlaylists[playlistId] || {};
+              // Clamp a stale cursor: the playlist may have shrunk since the
+              // position was saved, which would otherwise index past the end.
+              let cursor = Number(savedEntry.cursor);
+              if (!Number.isInteger(cursor) || cursor < 0 || cursor >= items.length) {
+                cursor = 0;
+              }
+              loaded.push({
+                id: playlistId,
+                title: playlistId, // replaced with the real title below
+                items,
+                cursor,
+                enabled: savedEntry.enabled !== false, // unknown IDs default on
+              });
             }
           } catch (err) {
             // One bad/unreachable playlist shouldn't take down the others.
@@ -871,7 +1044,35 @@
         }
 
         defaultPlaylists = loaded;
+
+        // Never leave the rotation with nothing to play (self-heals corrupt
+        // or stale saved state).
+        if (defaultPlaylists.length > 0 && enabledPlaylistCount() === 0) {
+          defaultPlaylists.forEach((pl) => (pl.enabled = true));
+        }
+
+        // Resolve friendly names (single API call), with a safe fallback.
+        if (defaultPlaylists.length > 0) {
+          const titles = await fetchPlaylistTitles(
+            defaultPlaylists.map((pl) => pl.id),
+          );
+          defaultPlaylists.forEach((pl, i) => {
+            pl.title = titles[pl.id] || `Playlist ${i + 1}`;
+          });
+        }
+
+        // Restore where the rotation left off (by id, so it survives config
+        // reordering); fall back to the first playlist.
+        const savedActiveIdx = defaultPlaylists.findIndex(
+          (pl) => pl.id === saved?.activeId,
+        );
+        activePlaylistIdx = savedActiveIdx >= 0 ? savedActiveIdx : 0;
+        const savedTurn = Number(saved?.songsPlayedInTurn);
+        songsPlayedInTurn =
+          Number.isInteger(savedTurn) && savedTurn >= 0 ? savedTurn : 0;
+
         renderDefaultPlaylistStatus();
+        renderPlaylistToggles();
 
         // Only auto-start once the party has been started (browsers block
         // unmuted autoplay without a prior user gesture on the page).
@@ -884,31 +1085,60 @@
         return defaultPlaylists.reduce((sum, pl) => sum + pl.items.length, 0);
       }
 
-      // Next playlist index after `idx`, wrapping around. All configured
-      // playlists are guaranteed non-empty (loadDefaultPlaylists filters those
-      // out), so this always returns a valid index as long as any exist.
+      function isPlaylistPlayable(pl) {
+        return Boolean(pl && pl.enabled && pl.items.length > 0);
+      }
+
+      function enabledPlaylistCount() {
+        return defaultPlaylists.filter(isPlaylistPlayable).length;
+      }
+
+      function enabledPlaylistItemCount() {
+        return defaultPlaylists
+          .filter(isPlaylistPlayable)
+          .reduce((sum, pl) => sum + pl.items.length, 0);
+      }
+
+      // Next *enabled* playlist index after `idx`, wrapping around. Toggled-off
+      // (and empty) playlists are skipped. If nothing else is eligible the scan
+      // lands back on `idx` itself, so a single enabled playlist keeps playing.
       function nextPlaylistIndexFrom(idx) {
-        if (defaultPlaylists.length === 0) return idx;
-        return (idx + 1) % defaultPlaylists.length;
+        const n = defaultPlaylists.length;
+        if (n === 0) return idx;
+        for (let i = 1; i <= n; i++) {
+          const cand = (idx + i) % n;
+          if (isPlaylistPlayable(defaultPlaylists[cand])) return cand;
+        }
+        return idx;
       }
 
       // Advance to (and play) the next track in the rotation: SONGS_PER_PLAYLIST
       // songs per playlist, then switch to the next playlist. Each playlist's
       // `cursor` persists across rotations, so it resumes rather than restarts.
       function playNextInDefaultPlaylist() {
-        if (defaultPlaylists.length === 0 || !isPlayerReady) return;
+        if (enabledPlaylistCount() === 0 || !isPlayerReady) return;
         if (queue.length > 0) return; // guest queue takes priority
 
         // Resuming right after a guest song finished (currentSource is still
         // "queue" at this point) always starts a fresh turn on the next
-        // playlist, per the confirmed behavior.
+        // playlist, per the confirmed behavior. A playlist that was toggled
+        // off mid-turn is also rotated away from here — which is why toggling
+        // never cuts the song that's already playing.
         const resumingAfterGuest = currentSource === "queue";
-        if (resumingAfterGuest || songsPlayedInTurn >= SONGS_PER_PLAYLIST) {
+        const activeDisabled = !isPlaylistPlayable(
+          defaultPlaylists[activePlaylistIdx],
+        );
+        if (
+          resumingAfterGuest ||
+          activeDisabled ||
+          songsPlayedInTurn >= SONGS_PER_PLAYLIST
+        ) {
           activePlaylistIdx = nextPlaylistIndexFrom(activePlaylistIdx);
           songsPlayedInTurn = 0;
         }
 
         const pl = defaultPlaylists[activePlaylistIdx];
+        if (!isPlaylistPlayable(pl)) return; // defensive: nothing playable
         const track = pl.items[pl.cursor];
         pl.cursor = (pl.cursor + 1) % pl.items.length;
         songsPlayedInTurn++;
@@ -921,6 +1151,7 @@
         player.setVolume(100);
         player.unloadModule("captions");
         publishNowPlaying(track.title, "playlist");
+        savePlaylistState();
         renderDefaultPlaylistStatus();
         renderNowPlaying();
       }
@@ -948,7 +1179,7 @@
       // without mutating any real state, so the Up Next list can show what's
       // coming even across a playlist rotation.
       function peekUpcomingPlaylistTracks(count) {
-        if (defaultPlaylists.length === 0) return [];
+        if (enabledPlaylistCount() === 0) return [];
 
         // Work on copies so the simulation can't affect real playback state.
         let simIdx = activePlaylistIdx;
@@ -956,27 +1187,34 @@
         const simCursors = defaultPlaylists.map((pl) => pl.cursor);
         // Only the very first upcoming pick can be a "resume after guest"
         // rotation — that reflects a transition that either already happened
-        // or is about to, not a repeatable per-track rule.
+        // or is about to, not a repeatable per-track rule. The same applies to
+        // rotating away from a playlist that was just toggled off.
         let pendingGuestRotation = currentSource === "queue";
+        let pendingDisabledRotation = !isPlaylistPlayable(
+          defaultPlaylists[simIdx],
+        );
 
         const upcoming = [];
         for (let i = 0; i < count; i++) {
           if (
             pendingGuestRotation ||
+            pendingDisabledRotation ||
             simTurnCount >= SONGS_PER_PLAYLIST
           ) {
             simIdx = nextPlaylistIndexFrom(simIdx);
             simTurnCount = 0;
           }
           pendingGuestRotation = false;
+          pendingDisabledRotation = false;
 
           const pl = defaultPlaylists[simIdx];
+          if (!isPlaylistPlayable(pl)) break; // defensive
           const track = pl.items[simCursors[simIdx]];
           simCursors[simIdx] = (simCursors[simIdx] + 1) % pl.items.length;
           simTurnCount++;
 
           upcoming.push(track);
-          if (upcoming.length >= totalPlaylistItems()) break;
+          if (upcoming.length >= enabledPlaylistItemCount()) break;
         }
 
         return upcoming;
@@ -1001,6 +1239,83 @@
           li.appendChild(title);
           upNextList.appendChild(li);
         });
+      }
+
+      // Toggle a playlist in/out of the rotation. This never touches playback:
+      // the song currently playing finishes, and the change takes effect on the
+      // next advance (see the `activeDisabled` check in
+      // playNextInDefaultPlaylist). A toggled-off playlist keeps its cursor, so
+      // switching it back on resumes where it stopped.
+      function togglePlaylist(id) {
+        const pl = defaultPlaylists.find((p) => p.id === id);
+        if (!pl) return;
+
+        // Never allow the last enabled playlist to be switched off.
+        if (pl.enabled && enabledPlaylistCount() <= 1) {
+          renderPlaylistToggles();
+          return;
+        }
+
+        pl.enabled = !pl.enabled;
+        savePlaylistState();
+        renderDefaultPlaylistStatus(); // refreshes Up Next for the new rotation
+        renderPlaylistToggles();
+      }
+
+      // Send every playlist back to its first track. Does not interrupt the
+      // song currently playing — it only changes where each resumes next.
+      function resetPlaylistPositions() {
+        defaultPlaylists.forEach((pl) => (pl.cursor = 0));
+        songsPlayedInTurn = 0;
+        savePlaylistState();
+        renderDefaultPlaylistStatus();
+        renderPlaylistToggles();
+      }
+
+      function renderPlaylistToggles() {
+        const container = document.getElementById("playlistToggles");
+        container.innerHTML = "";
+        if (defaultPlaylists.length === 0) return;
+
+        const onlyOneEnabled = enabledPlaylistCount() <= 1;
+
+        defaultPlaylists.forEach((pl) => {
+          const row = document.createElement("div");
+          row.className = `playlist-toggle-row ${pl.enabled ? "" : "is-off"}`;
+
+          const name = document.createElement("span");
+          name.className = "playlist-toggle-name";
+          name.textContent = pl.title;
+
+          const label = document.createElement("label");
+          label.className = "switch";
+
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = pl.enabled;
+          // The last enabled playlist can't be switched off.
+          input.disabled = pl.enabled && onlyOneEnabled;
+          if (input.disabled) {
+            label.title = "At least one playlist must stay on";
+          }
+          input.addEventListener("change", () => togglePlaylist(pl.id));
+
+          const slider = document.createElement("span");
+          slider.className = "slider";
+
+          label.appendChild(input);
+          label.appendChild(slider);
+          row.appendChild(name);
+          row.appendChild(label);
+          container.appendChild(row);
+        });
+
+        const resetBtn = document.createElement("button");
+        resetBtn.className = "playlist-reset-btn";
+        resetBtn.textContent = "Reset positions";
+        resetBtn.title = "Start every playlist from its first track again";
+        resetBtn.addEventListener("click", resetPlaylistPositions);
+        container.appendChild(resetBtn);
       }
 
       // Search logic
