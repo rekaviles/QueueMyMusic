@@ -196,6 +196,131 @@
         background: var(--accent-hover);
       }
 
+      /* Secondary action, so "Search for a Song" stays the primary one */
+      .playlist-view-btn {
+        width: 100%;
+        margin-top: 8px;
+        background: transparent;
+        color: var(--text-primary);
+        border: 1px solid var(--border-color);
+        padding: 12px 16px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.95rem;
+      }
+
+      .playlist-view-btn:hover {
+        background: var(--border-color);
+      }
+
+      /* Full-screen Auto Playlist browser */
+      .playlist-modal {
+        position: fixed;
+        inset: 0;
+        background: var(--bg-color);
+        z-index: 2500;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .playlist-modal.hidden {
+        display: none;
+      }
+
+      .playlist-modal-header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 16px;
+        background-color: var(--card-bg);
+        border-bottom: 1px solid var(--border-color);
+        font-size: 1.1rem;
+        font-weight: 600;
+        flex-shrink: 0;
+      }
+
+      .playlist-modal-body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .playlist-section-title {
+        font-size: 1rem;
+        font-weight: 600;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border-color);
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .playlist-section-count {
+        font-size: 0.75rem;
+        font-weight: normal;
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      /* Two columns: Artist | Song. Text wraps so nothing is hidden on phones. */
+      .playlist-song-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        font-size: 0.8rem;
+        overflow-wrap: anywhere;
+      }
+
+      .playlist-song-row:nth-child(odd) {
+        background-color: #0f172a;
+      }
+
+      .playlist-col-head {
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--text-secondary);
+        font-weight: 600;
+        background: none !important;
+        padding-bottom: 4px;
+      }
+
+      .playlist-song-artist {
+        color: var(--text-secondary);
+      }
+
+      .playlist-error {
+        text-align: center;
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 20px;
+      }
+
+      .playlist-retry-btn {
+        background: var(--accent-color);
+        color: white;
+        border: none;
+        padding: 10px 18px;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+
       .search-modal {
         position: fixed;
         inset: 0;
@@ -490,6 +615,9 @@
           <button class="search-open-btn" onclick="openSearchModal()">
             🔍 Search for a Song
           </button>
+          <button class="playlist-view-btn" onclick="openPlaylistModal()">
+            📋 View Auto Playlists
+          </button>
         </div>
       </div>
     </div>
@@ -518,6 +646,21 @@
         </div>
         <div class="search-results" id="searchResults"></div>
       </div>
+    </div>
+
+    <!-- Full-screen Auto Playlist browser -->
+    <div id="playlistModal" class="playlist-modal hidden">
+      <div class="playlist-modal-header">
+        <span>Auto Playlists</span>
+        <button
+          class="search-modal-close"
+          onclick="closePlaylistModal()"
+          aria-label="Close playlists"
+        >
+          ✕
+        </button>
+      </div>
+      <div class="playlist-modal-body" id="playlistModalBody"></div>
     </div>
 
     <div class="toast" id="toast"></div>
@@ -559,6 +702,16 @@
 
       // Same YouTube Data API key as the host page (restricted to this origin).
       const YOUTUBE_API_KEY = "AIzaSyArXu5ln_c62D1esl2pa5l7l2wE67309Iw";
+
+      // ⚠️ KEEP IN SYNC with DEFAULT_PLAYLIST_IDS in index.html.
+      // Read-only here: used purely to list songs in the "View Auto Playlists"
+      // browser. If the host's playlists change and these don't, guests will
+      // browse the wrong song lists (nothing breaks — it just shows stale ones).
+      const DEFAULT_PLAYLIST_IDS = [
+        "PLEIe73PBxbYg",
+        "PLOnzIc4NrPQA",
+        "PLasl1dkAB9NU",
+      ];
 
       // Same Firebase project as the host page — this is what makes the queue shared.
       const firebaseConfig = {
@@ -864,6 +1017,181 @@
         document.getElementById("searchModal").classList.add("hidden");
         document.getElementById("searchInput").value = "";
         document.getElementById("searchResults").innerHTML = "";
+      }
+
+      // ---- Auto Playlist browser (read-only catalogue of the default lists) ----
+      // Cached after the first successful load so reopening costs no extra quota.
+      let playlistCatalogue = null;
+
+      function openPlaylistModal() {
+        document.getElementById("playlistModal").classList.remove("hidden");
+        if (playlistCatalogue) {
+          renderPlaylistCatalogue(playlistCatalogue);
+        } else {
+          loadPlaylistCatalogue();
+        }
+      }
+
+      function closePlaylistModal() {
+        document.getElementById("playlistModal").classList.add("hidden");
+      }
+
+      // YouTube exposes the artist as the video's owning channel, which for
+      // auto-generated music tracks is "<Artist> - Topic".
+      function artistFromItem(snippet) {
+        const channel = snippet?.videoOwnerChannelTitle;
+        if (!channel) return "—";
+        return channel.replace(/\s*-\s*Topic$/i, "").trim() || "—";
+      }
+
+      async function loadPlaylistCatalogue() {
+        renderPlaylistLoading();
+
+        try {
+          // One call covers every playlist's title (comma-separated ids).
+          const titles = {};
+          try {
+            const res = await fetch(
+              `https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=${DEFAULT_PLAYLIST_IDS.map(encodeURIComponent).join(",")}&key=${YOUTUBE_API_KEY}`,
+            );
+            const data = await res.json();
+            (data.items || []).forEach((item) => {
+              if (item.id && item.snippet?.title) {
+                titles[item.id] = item.snippet.title;
+              }
+            });
+          } catch (err) {
+            console.error("Playlist title fetch error:", err);
+          }
+
+          const catalogue = [];
+          for (let i = 0; i < DEFAULT_PLAYLIST_IDS.length; i++) {
+            const playlistId = DEFAULT_PLAYLIST_IDS[i];
+            try {
+              const songs = [];
+              let pageToken = "";
+              do {
+                const res = await fetch(
+                  `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(playlistId)}&pageToken=${pageToken}&key=${YOUTUBE_API_KEY}`,
+                );
+                const data = await res.json();
+                if (!data.items) break;
+                songs.push(
+                  ...data.items
+                    .filter((item) => item.snippet?.resourceId?.videoId)
+                    .map((item) => ({
+                      title: item.snippet.title,
+                      artist: artistFromItem(item.snippet),
+                    })),
+                );
+                pageToken = data.nextPageToken || "";
+              } while (pageToken);
+
+              if (songs.length > 0) {
+                catalogue.push({
+                  title: titles[playlistId] || `Playlist ${i + 1}`,
+                  songs,
+                });
+              }
+            } catch (err) {
+              // One unavailable playlist shouldn't blank the whole view.
+              console.error(`Playlist load error (${playlistId}):`, err);
+            }
+          }
+
+          if (catalogue.length === 0) {
+            renderPlaylistError();
+            return;
+          }
+
+          playlistCatalogue = catalogue;
+          renderPlaylistCatalogue(catalogue);
+        } catch (err) {
+          console.error("Playlist catalogue error:", err);
+          renderPlaylistError();
+        }
+      }
+
+      function renderPlaylistLoading() {
+        const body = document.getElementById("playlistModalBody");
+        body.innerHTML = "";
+
+        const wrap = document.createElement("div");
+        wrap.className = "skeleton-lines";
+        for (let i = 0; i < 8; i++) {
+          const line = document.createElement("div");
+          line.className = "skeleton-line skeleton-line-title";
+          wrap.appendChild(line);
+        }
+        const label = document.createElement("span");
+        label.className = "skeleton-label";
+        label.textContent = "Loading playlists…";
+
+        body.appendChild(wrap);
+        body.appendChild(label);
+      }
+
+      function renderPlaylistError() {
+        const body = document.getElementById("playlistModalBody");
+        body.innerHTML = "";
+
+        const wrap = document.createElement("div");
+        wrap.className = "playlist-error";
+        const msg = document.createElement("span");
+        msg.textContent = "Couldn't load the playlists. Check your connection.";
+        const retry = document.createElement("button");
+        retry.className = "playlist-retry-btn";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", loadPlaylistCatalogue);
+
+        wrap.appendChild(msg);
+        wrap.appendChild(retry);
+        body.appendChild(wrap);
+      }
+
+      function renderPlaylistCatalogue(catalogue) {
+        const body = document.getElementById("playlistModalBody");
+        body.innerHTML = "";
+
+        catalogue.forEach((playlist) => {
+          const section = document.createElement("div");
+
+          const heading = document.createElement("div");
+          heading.className = "playlist-section-title";
+          const name = document.createElement("span");
+          name.textContent = playlist.title;
+          const count = document.createElement("span");
+          count.className = "playlist-section-count";
+          count.textContent = `${playlist.songs.length} songs`;
+          heading.appendChild(name);
+          heading.appendChild(count);
+          section.appendChild(heading);
+
+          const headRow = document.createElement("div");
+          headRow.className = "playlist-song-row playlist-col-head";
+          const artistHead = document.createElement("span");
+          artistHead.textContent = "Artist";
+          const songHead = document.createElement("span");
+          songHead.textContent = "Song";
+          headRow.appendChild(artistHead);
+          headRow.appendChild(songHead);
+          section.appendChild(headRow);
+
+          playlist.songs.forEach((song) => {
+            const row = document.createElement("div");
+            row.className = "playlist-song-row";
+            const artist = document.createElement("span");
+            artist.className = "playlist-song-artist";
+            artist.textContent = song.artist;
+            const title = document.createElement("span");
+            title.textContent = song.title;
+            row.appendChild(artist);
+            row.appendChild(title);
+            section.appendChild(row);
+          });
+
+          body.appendChild(section);
+        });
       }
 
       // Guests can only append to the shared queue.
